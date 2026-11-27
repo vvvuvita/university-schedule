@@ -1,5 +1,6 @@
 package com.example.schedule;
 
+import com.example.schedule.io.serialization.migration.BinaryMigrationV2toV1;
 import com.example.schedule.model.Lesson;
 import com.example.schedule.structure.AVLNode;
 import com.example.schedule.structure.AVLTree;
@@ -9,10 +10,7 @@ import javafx.geometry.Insets;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.ProgressBar;
-import javafx.scene.control.TextField;
+import javafx.scene.control.*;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -26,7 +24,6 @@ import com.example.schedule.io.serialization.ScheduleData;
 import com.example.schedule.io.serialization.Serializer;
 import javafx.stage.FileChooser;
 import java.io.File;
-
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -63,31 +60,93 @@ public class TreeVisualizerApp extends Application {
         btnExport.setOnAction(e -> {
             FileChooser chooser = new FileChooser();
             chooser.setTitle("Сохранить дерево");
-            chooser.getExtensionFilters().addAll(
-                    new FileChooser.ExtensionFilter("JSON файл", "*.json"),
-                    new FileChooser.ExtensionFilter("Бинарный файл", "*.bin")
-            );
+
+            FileChooser.ExtensionFilter jsonV2 =
+                    new FileChooser.ExtensionFilter("JSON (версия 2)", "*.json");
+            FileChooser.ExtensionFilter jsonV1 =
+                    new FileChooser.ExtensionFilter("JSON (версия 1 — без notes)", "*.json");
+            FileChooser.ExtensionFilter binaryV2 =
+                    new FileChooser.ExtensionFilter("Бинарный файл (версия 2)", "*.bin");
+
+            FileChooser.ExtensionFilter binaryV1 =
+                    new FileChooser.ExtensionFilter("Бинарный файл (версия 1)", "*.bin");
+
+            chooser.getExtensionFilters().addAll(jsonV2, jsonV1, binaryV2, binaryV1);
+            chooser.setSelectedExtensionFilter(jsonV2);
+
             File file = chooser.showSaveDialog(stage);
 
             if (file != null) {
                 try {
-                    //забирираем данные
                     var allValues = tree.getAllValues();
                     ScheduleData data = new ScheduleData(allValues);
 
-                    //выбираем сериализатор
-                    Serializer<ScheduleData> serializer;
-                    if (file.getName().endsWith(".bin")) {
-                        serializer = new BinarySerializer();
+                    var selectedFilter = chooser.getSelectedExtensionFilter();
+
+                    if (selectedFilter == jsonV1) {
+                        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+                        confirm.setTitle("Предупреждение о потере данных");
+                        confirm.setHeaderText("Экспорт в версию 1");
+                        confirm.setContentText(
+                                "При сохранении в версию 1 поле notes будет удалено.\n"
+                                        + "Продолжить?"
+                        );
+
+                        var result = confirm.showAndWait();
+
+                        if (result.isEmpty()
+                                || result.get() != javafx.scene.control.ButtonType.OK) {
+                            return;
+                        }
+
+                        JsonSerializer jsonSerializer = new JsonSerializer();
+                        jsonSerializer.saveV1(data, file.toPath());
+
+                        System.out.println("Успешно сохранено в JSON версии 1");
+
+                    } else if (selectedFilter == binaryV2) {
+                        Serializer<ScheduleData> serializer = new BinarySerializer();
+                        serializer.save(data, file.toPath());
+
+                        System.out.println("Успешно сохранено в бинарном формате");
+                    } else if (selectedFilter == binaryV1) {
+                        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+                        confirm.setTitle("Предупреждение о потере данных");
+                        confirm.setHeaderText("Экспорт в бинарную версию 1");
+                        confirm.setContentText(
+                                "При сохранении в версию 1 поле notes будет очищено.\n"
+                                        + "Продолжить?"
+                        );
+
+                        var result = confirm.showAndWait();
+
+                        if (result.isEmpty()
+                                || result.get() != javafx.scene.control.ButtonType.OK) {
+                            return;
+                        }
+
+                        BinaryMigrationV2toV1.migrate(data);
+
+                        BinarySerializer serializer = new BinarySerializer();
+                        serializer.saveV1(data, file.toPath());
+
+                        System.out.println("Успешно сохранено в бинарной версии 1");
                     } else {
-                        serializer = new JsonSerializer();
+                        Serializer<ScheduleData> serializer = new JsonSerializer();
+                        serializer.save(data, file.toPath());
+
+                        System.out.println("Успешно сохранено в JSON версии 2");
                     }
-                    serializer.save(data, file.toPath());
-                    System.out.println("Успешно сохранено в " + serializer.format());
 
                 } catch (Exception ex) {
                     System.out.println("Ошибка сохранения: " + ex.getMessage());
                     ex.printStackTrace();
+
+                    Alert alert = new Alert(Alert.AlertType.ERROR);
+                    alert.setTitle("Ошибка сохранения");
+                    alert.setHeaderText("Не удалось сохранить файл");
+                    alert.setContentText(ex.getMessage());
+                    alert.showAndWait();
                 }
             }
         });
@@ -112,19 +171,52 @@ public class TreeVisualizerApp extends Application {
                         serializer = new JsonSerializer();
                     }
 
-                    //загружаем данные из файла
+
+                    // загружаем данные
                     ScheduleData data = serializer.load(file.toPath());
 
-                    //очищаем текущее дерево и загружаем новые данные
+// Если файл был мигрирован — спрашиваем пользователя
+                    if (data.isMigrated()) {
+                        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+                        confirm.setTitle("Миграция данных");
+                        confirm.setHeaderText(
+                                "Файл версии 1. Мигрировать до "
+                                        + ScheduleData.CURRENT_SCHEMA_VERSION + "?"
+                        );
+                        confirm.setContentText("Старый файл будет преобразован при загрузке.");
+
+                        ButtonType yes = new ButtonType("Да");
+                        ButtonType no = new ButtonType("Нет");
+
+                        confirm.getButtonTypes().setAll(yes, no);
+
+                        var result = confirm.showAndWait();
+
+                        if (result.isEmpty() || result.get() != yes) {
+                            return;
+                        }
+                    }
+
+// очищаем текущее дерево и загружаем новые данные
                     tree.loadAllValues(data.getLessons());
-                    highlightedNodes.clear(); // Убираем подсветку
+                    highlightedNodes.clear();
 
                     redraw();
+
                     System.out.println("Успешно загружено из " + serializer.format());
+
+
 
                 } catch (Exception ex) {
                     System.out.println("Ошибка загрузки файла: " + ex.getMessage());
+
+                    Alert alert = new Alert(Alert.AlertType.ERROR);
+                    alert.setTitle("Ошибка загрузки");
+                    alert.setHeaderText("Не удалось загрузить файл");
+                    alert.setContentText(ex.getMessage());
+                    alert.showAndWait();
                 }
+
             }
         });
 

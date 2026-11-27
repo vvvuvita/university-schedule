@@ -15,7 +15,7 @@ import java.util.List;
 public class SerializationBenchmark {
     public static void main(String[] args) throws Exception {
         int recordsCount = 10_000;
-        int runs = 5; // Среднее по 5 прогонам
+        int runs = 5;
 
         //генерим
         List<Lesson> lessons = new ArrayList<>();

@@ -108,7 +108,7 @@ class SerializerTest {
     }
 
     @Test
-    @DisplayName("BIN: Нарушение версии (serialVersionUID) ломает чтение")
+    @DisplayName("BIN: Нарушение версии ломает чтение")
     void binarySerializer_invalidVersion_throwsException(@TempDir Path tempDir) throws IOException {
         Path file = tempDir.resolve("wrong_version.bin");
         binarySerializer.save(testData, file);
