@@ -40,7 +40,7 @@ public class TreeVisualizerApp extends Application {
     private Button btnCancel = new Button("Отмена");
     private Task<Void> generationTask;
 
-    // Список для подсветки узлов
+    //список для подсветки узлов
     private List<AVLNode<LocalDateTime, Lesson>> highlightedNodes = new ArrayList<>();
 
     private TextField manualTimeField = new TextField("2026-10-01T15:00");
@@ -57,99 +57,122 @@ public class TreeVisualizerApp extends Application {
         Button btnImport = new Button("Импорт");
 
         //экспорт
+
         btnExport.setOnAction(e -> {
             FileChooser chooser = new FileChooser();
-            chooser.setTitle("Сохранить дерево");
+            chooser.setTitle("Сохранить расписание");
 
-            FileChooser.ExtensionFilter jsonV2 =
-                    new FileChooser.ExtensionFilter("JSON (версия 2)", "*.json");
             FileChooser.ExtensionFilter jsonV1 =
-                    new FileChooser.ExtensionFilter("JSON (версия 1 — без notes)", "*.json");
-            FileChooser.ExtensionFilter binaryV2 =
-                    new FileChooser.ExtensionFilter("Бинарный файл (версия 2)", "*.bin");
+                    new FileChooser.ExtensionFilter("JSON — версия 1", "*.json");
+            FileChooser.ExtensionFilter jsonV2 =
+                    new FileChooser.ExtensionFilter("JSON — версия 2", "*.json");
+            FileChooser.ExtensionFilter jsonV3 =
+                    new FileChooser.ExtensionFilter("JSON — версия 3", "*.json");
 
             FileChooser.ExtensionFilter binaryV1 =
-                    new FileChooser.ExtensionFilter("Бинарный файл (версия 1)", "*.bin");
+                    new FileChooser.ExtensionFilter("Binary — версия 1", "*.bin");
+            FileChooser.ExtensionFilter binaryV2 =
+                    new FileChooser.ExtensionFilter("Binary — версия 2", "*.bin");
+            FileChooser.ExtensionFilter binaryV3 =
+                    new FileChooser.ExtensionFilter("Binary — версия 3", "*.bin");
 
-            chooser.getExtensionFilters().addAll(jsonV2, jsonV1, binaryV2, binaryV1);
-            chooser.setSelectedExtensionFilter(jsonV2);
+            chooser.getExtensionFilters().addAll(
+                    jsonV1, jsonV2, jsonV3,
+                    binaryV1, binaryV2, binaryV3
+            );
+
+            chooser.setSelectedExtensionFilter(jsonV3);
 
             File file = chooser.showSaveDialog(stage);
 
-            if (file != null) {
-                try {
-                    var allValues = tree.getAllValues();
-                    ScheduleData data = new ScheduleData(allValues);
+            if (file == null) {
+                return;
+            }
 
-                    var selectedFilter = chooser.getSelectedExtensionFilter();
+            try {
+                var allValues = tree.getAllValues();
+                ScheduleData data = new ScheduleData(allValues);
 
-                    if (selectedFilter == jsonV1) {
-                        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-                        confirm.setTitle("Предупреждение о потере данных");
+                var selectedFilter = chooser.getSelectedExtensionFilter();
+
+                boolean isV1 = selectedFilter == jsonV1
+                        || selectedFilter == binaryV1;
+
+                boolean isV2 = selectedFilter == jsonV2
+                        || selectedFilter == binaryV2;
+
+                if (isV1 || isV2) {
+                    Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+
+                    confirm.setTitle("Предупреждение о потере данных");
+
+                    if (isV1) {
                         confirm.setHeaderText("Экспорт в версию 1");
                         confirm.setContentText(
-                                "При сохранении в версию 1 поле notes будет удалено.\n"
+                                "При сохранении в версию 1 поля notes и priority "
+                                        + "будут сброшены до значений по умолчанию.\n"
                                         + "Продолжить?"
                         );
-
-                        var result = confirm.showAndWait();
-
-                        if (result.isEmpty()
-                                || result.get() != javafx.scene.control.ButtonType.OK) {
-                            return;
-                        }
-
-                        JsonSerializer jsonSerializer = new JsonSerializer();
-                        jsonSerializer.saveV1(data, file.toPath());
-
-                        System.out.println("Успешно сохранено в JSON версии 1");
-
-                    } else if (selectedFilter == binaryV2) {
-                        Serializer<ScheduleData> serializer = new BinarySerializer();
-                        serializer.save(data, file.toPath());
-
-                        System.out.println("Успешно сохранено в бинарном формате");
-                    } else if (selectedFilter == binaryV1) {
-                        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-                        confirm.setTitle("Предупреждение о потере данных");
-                        confirm.setHeaderText("Экспорт в бинарную версию 1");
-                        confirm.setContentText(
-                                "При сохранении в версию 1 поле notes будет очищено.\n"
-                                        + "Продолжить?"
-                        );
-
-                        var result = confirm.showAndWait();
-
-                        if (result.isEmpty()
-                                || result.get() != javafx.scene.control.ButtonType.OK) {
-                            return;
-                        }
-
-                        BinaryMigrationV2toV1.migrate(data);
-
-                        BinarySerializer serializer = new BinarySerializer();
-                        serializer.saveV1(data, file.toPath());
-
-                        System.out.println("Успешно сохранено в бинарной версии 1");
                     } else {
-                        Serializer<ScheduleData> serializer = new JsonSerializer();
-                        serializer.save(data, file.toPath());
-
-                        System.out.println("Успешно сохранено в JSON версии 2");
+                        confirm.setHeaderText("Экспорт в версию 2");
+                        confirm.setContentText(
+                                "При сохранении в версию 2 поле priority "
+                                        + "будет сброшено до значения 0.\n"
+                                        + "Поле notes сохранится.\n"
+                                        + "Продолжить?"
+                        );
                     }
 
-                } catch (Exception ex) {
-                    System.out.println("Ошибка сохранения: " + ex.getMessage());
-                    ex.printStackTrace();
+                    var result = confirm.showAndWait();
 
-                    Alert alert = new Alert(Alert.AlertType.ERROR);
-                    alert.setTitle("Ошибка сохранения");
-                    alert.setHeaderText("Не удалось сохранить файл");
-                    alert.setContentText(ex.getMessage());
-                    alert.showAndWait();
+                    if (result.isEmpty()
+                            || result.get() != javafx.scene.control.ButtonType.OK) {
+                        return;
+                    }
                 }
+
+                if (selectedFilter == jsonV1) {
+                    new JsonSerializer().saveV1(data, file.toPath());
+                    System.out.println("Успешно сохранено в JSON v1");
+
+                } else if (selectedFilter == jsonV2) {
+                    new JsonSerializer().saveV2(data, file.toPath());
+                    System.out.println("Успешно сохранено в JSON v2");
+
+                } else if (selectedFilter == jsonV3) {
+                    new JsonSerializer().save(data, file.toPath());
+                    System.out.println("Успешно сохранено в JSON v3");
+
+                } else if (selectedFilter == binaryV1) {
+                    new BinarySerializer().saveV1(data, file.toPath());
+                    System.out.println("Успешно сохранено в Binary v1");
+
+                } else if (selectedFilter == binaryV2) {
+                    new BinarySerializer().saveV2(data, file.toPath());
+                    System.out.println("Успешно сохранено в Binary v2");
+
+                } else if (selectedFilter == binaryV3) {
+                    new BinarySerializer().save(data, file.toPath());
+                    System.out.println("Успешно сохранено в Binary v3");
+                }
+
+                Alert success = new Alert(Alert.AlertType.INFORMATION);
+                success.setTitle("Экспорт завершён");
+                success.setHeaderText("Файл успешно сохранён");
+                success.setContentText(file.getAbsolutePath());
+                success.showAndWait();
+
+            } catch (Exception ex) {
+                ex.printStackTrace();
+
+                Alert error = new Alert(Alert.AlertType.ERROR);
+                error.setTitle("Ошибка экспорта");
+                error.setHeaderText("Не удалось сохранить расписание");
+                error.setContentText(ex.getMessage());
+                error.showAndWait();
             }
         });
+
 
         //импорт
         btnImport.setOnAction(e -> {

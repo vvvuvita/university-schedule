@@ -1,3 +1,4 @@
+
 package com.example.schedule.io.serialization.migration;
 
 import com.example.schedule.io.serialization.ScheduleData;
@@ -9,11 +10,11 @@ public class BinaryMigrationV2toV1 {
         if (data.getLessons() != null) {
             for (Lesson lesson : data.getLessons()) {
                 lesson.setNotes("");
+                lesson.setPriority(0);
             }
         }
 
         data.setSchema_version(1);
         return data;
     }
-
 }

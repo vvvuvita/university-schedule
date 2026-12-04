@@ -41,6 +41,27 @@ public class JsonSerializer implements Serializer<ScheduleData> {
         mapper.writeValue(file.toFile(), dataNode);
     }
 
+    public void saveV2(ScheduleData data, Path file) throws IOException {
+        ObjectNode root = mapper.valueToTree(data);
+
+        // Устанавливаем версию схемы 2
+        root.put("schema_version", 2);
+
+        // В версии 2 поле notes сохраняется,
+        // а поле priority удаляется
+        JsonNode lessonsNode = root.get("lessons");
+
+        if (lessonsNode != null && lessonsNode.isArray()) {
+            for (JsonNode lessonNode : lessonsNode) {
+                if (lessonNode instanceof ObjectNode) {
+                    ((ObjectNode) lessonNode).remove("priority");
+                }
+            }
+        }
+
+        mapper.writeValue(file.toFile(), root);
+    }
+
     @Override
     public ScheduleData load(Path file) throws IOException {
         //сначала читаем файл как JSON-дерево
